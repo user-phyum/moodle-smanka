@@ -1299,12 +1299,13 @@
             }
 
             return {
-                apiKey: "demo-api-key",
-                authDomain: "demo-app.firebaseapp.com",
-                projectId: "demo-app-moodle",
-                storageBucket: "demo-app.appspot.com",
-                messagingSenderId: "123456789",
-                appId: "1:123456789:web:abcdef123456"
+                projectId: "gen-lang-client-0787679479",
+                appId: "1:517124230477:web:9d240c125f0b0868a67b04",
+                apiKey: "AIzaSyA084_mYkiPBUm2P5Wxq5uRFmPhU7yrLaU",
+                authDomain: "gen-lang-client-0787679479.firebaseapp.com",
+                firestoreDatabaseId: "ai-studio-moodlesmanka-933f4565-240d-4b6b-acde-aca6e939cf30",
+                storageBucket: "gen-lang-client-0787679479.firebasestorage.app",
+                messagingSenderId: "517124230477"
             };
         }
 
@@ -1318,6 +1319,45 @@
             document.getElementById('firebase-config-modal').classList.add('hidden');
         };
 
+        function parseFirebaseConfigText(rawText) {
+            if (!rawText) return null;
+
+            // 1. Remove JS single-line and multi-line comments
+            let clean = rawText.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, '').trim();
+
+            // 2. Extract object block { ... } if user pasted code snippet
+            const braceMatch = clean.match(/\{[\s\S]*\}/);
+            if (braceMatch) {
+                clean = braceMatch[0];
+            }
+
+            // 3. Try standard JSON.parse
+            try {
+                const directParsed = JSON.parse(clean);
+                if (typeof directParsed === 'object' && directParsed !== null && (directParsed.projectId || directParsed.apiKey)) {
+                    return directParsed;
+                }
+            } catch(e) {}
+
+            // 4. Resilient key-value extractor for JS objects, single quotes, unquoted keys, trailing commas
+            const result = {};
+            const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId', 'measurementId', 'databaseURL', 'firestoreDatabaseId'];
+
+            for (const key of keys) {
+                const regex = new RegExp(`['"]?${key}['"]?\\s*:\\s*(?:"([^"]*)"|'([^']*)'|\`([^\`]*)\`|([a-zA-Z0-9_\\.-]+))`, 'i');
+                const m = clean.match(regex);
+                if (m) {
+                    result[key] = m[1] || m[2] || m[3] || m[4] || "";
+                }
+            }
+
+            if (result.projectId || result.apiKey) {
+                return result;
+            }
+
+            return null;
+        }
+
         window.saveFirebaseCustomConfig = function() {
             let raw = document.getElementById('firebase-config-json').value.trim();
 
@@ -1326,27 +1366,13 @@
                 return;
             }
 
-            // Extract the { ... } object if user pasted `const firebaseConfig = { ... };`
-            const braceMatch = raw.match(/\{[\s\S]*\}/);
-            if (braceMatch) {
-                raw = braceMatch[0];
-            }
+            const parsed = parseFirebaseConfigText(raw);
 
-            // Auto-clean JS object string to valid JSON
-            let cleanJson = raw
-                .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":') // Wrap keys in double quotes
-                .replace(/'/g, '"') // Replace single quotes with double quotes
-                .replace(/,\s*([\}\]])/g, '$1'); // Remove trailing commas
-
-            try {
-                const parsed = JSON.parse(cleanJson);
-                if (!parsed.projectId) {
-                    throw new Error("Proyek ID tidak ditemukan dalam konfigurasi");
-                }
+            if (parsed && (parsed.projectId || parsed.apiKey)) {
                 localStorage.setItem('lmssmanka_firebase_config', JSON.stringify(parsed));
                 closeFirebaseConfigModal();
                 initFirebaseSystem();
-            } catch(e) {
+            } else {
                 window.showConfirmDialog(
                     "Format JSON / JS Konfigurasi Salah", 
                     "Sistem gagal membaca konfigurasi. Pastikan Anda menyalin seluruh skrip firebaseConfig dari Firebase Console.", 
@@ -1428,7 +1454,9 @@
 
                 app = initializeApp(activeConfig);
                 auth = getAuth(app);
-                db = getFirestore(app);
+                db = (activeConfig.firestoreDatabaseId && activeConfig.firestoreDatabaseId !== "(default)")
+                    ? getFirestore(app, activeConfig.firestoreDatabaseId)
+                    : getFirestore(app);
 
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
