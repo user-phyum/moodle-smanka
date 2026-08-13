@@ -1276,8 +1276,9 @@
         let db = null;
         let unsubscribeListener = null;
 
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'moodle-classroom-app';
-        const COURSE_DOC_PATH = ['artifacts', appId, 'public', 'data', 'course_data', 'moodle_main_course'];
+        // Persistent fixed App ID to ensure cross-device & Google Sites iframe compatibility
+        const APP_ID = '933f4565-240d-4b6b-acde-aca6e939cf30';
+        const COURSE_DOC_PATH = ['artifacts', APP_ID, 'public', 'data', 'course_data', 'moodle_main_course'];
 
         function getCourseDocRef() {
             if (!db) return null;
@@ -1285,28 +1286,38 @@
         }
 
         function getStoredFirebaseConfig() {
+            let config = null;
+
             const custom = localStorage.getItem('lmssmanka_firebase_config');
             if (custom) {
                 try {
-                    return JSON.parse(custom);
+                    config = JSON.parse(custom);
                 } catch(e){}
             }
 
-            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+            if (!config && typeof __firebase_config !== 'undefined' && __firebase_config) {
                 try {
-                    return JSON.parse(__firebase_config);
+                    config = JSON.parse(__firebase_config);
                 } catch(e){}
             }
 
-            return {
-                projectId: "gen-lang-client-0787679479",
-                appId: "1:517124230477:web:9d240c125f0b0868a67b04",
-                apiKey: "AIzaSyA084_mYkiPBUm2P5Wxq5uRFmPhU7yrLaU",
-                authDomain: "gen-lang-client-0787679479.firebaseapp.com",
-                firestoreDatabaseId: "ai-studio-moodlesmanka-933f4565-240d-4b6b-acde-aca6e939cf30",
-                storageBucket: "gen-lang-client-0787679479.firebasestorage.app",
-                messagingSenderId: "517124230477"
-            };
+            if (!config) {
+                config = {
+                    projectId: "gen-lang-client-0787679479",
+                    appId: "1:517124230477:web:9d240c125f0b0868a67b04",
+                    apiKey: "AIzaSyA084_mYkiPBUm2P5Wxq5uRFmPhU7yrLaU",
+                    authDomain: "gen-lang-client-0787679479.firebaseapp.com",
+                    storageBucket: "gen-lang-client-0787679479.firebasestorage.app",
+                    messagingSenderId: "517124230477"
+                };
+            }
+
+            // Always enforce the dedicated Firestore database ID for consistent sync across devices
+            if (!config.firestoreDatabaseId || config.firestoreDatabaseId === "(default)") {
+                config.firestoreDatabaseId = "ai-studio-moodlesmanka-933f4565-240d-4b6b-acde-aca6e939cf30";
+            }
+
+            return config;
         }
 
         window.openFirebaseConfigModal = function() {
@@ -1396,13 +1407,26 @@
                 syncText.textContent = "Menyimpan...";
             }
 
+            const payload = {
+                courseInfo: window.state.courseInfo,
+                sections: window.state.sections,
+                completedActivities: window.state.completedActivities,
+                updatedAt: new Date().toISOString()
+            };
+
+            // Keep local backup cache updated
             try {
-                const payload = {
-                    courseInfo: window.state.courseInfo,
-                    sections: window.state.sections,
-                    completedActivities: window.state.completedActivities,
-                    updatedAt: new Date().toISOString()
-                };
+                localStorage.setItem('lmssmanka_course_backup', JSON.stringify(payload));
+            } catch(e){}
+
+            try {
+                if (auth && !auth.currentUser) {
+                    try {
+                        await signInAnonymously(auth);
+                    } catch(aErr) {
+                        console.warn("Anon Auth Retry Warning:", aErr);
+                    }
+                }
 
                 const docRef = getCourseDocRef();
                 if (docRef && auth?.currentUser) {
@@ -1412,8 +1436,6 @@
                         syncText.textContent = "Tersinkron Cloud";
                     }
                 } else {
-                    // Fallback local storage
-                    localStorage.setItem('lmssmanka_course_backup', JSON.stringify(payload));
                     if (syncIcon && syncText) {
                         syncIcon.className = "fa-solid fa-floppy-disk text-blue-300";
                         syncText.textContent = "Simpan Lokal";
@@ -1421,12 +1443,6 @@
                 }
             } catch (err) {
                 console.warn("Firestore Save Warning:", err);
-                localStorage.setItem('lmssmanka_course_backup', JSON.stringify({
-                    courseInfo: window.state.courseInfo,
-                    sections: window.state.sections,
-                    completedActivities: window.state.completedActivities,
-                    updatedAt: new Date().toISOString()
-                }));
                 if (syncIcon && syncText) {
                     syncIcon.className = "fa-solid fa-floppy-disk text-amber-300";
                     syncText.textContent = "Simpan Lokal";
@@ -1478,7 +1494,25 @@
                                 const dateStr = new Date(data.updatedAt).toLocaleTimeString('id-ID');
                                 document.getElementById('last-updated-tag').textContent = `Diperbarui: ${dateStr}`;
                             }
+                            try {
+                                localStorage.setItem('lmssmanka_course_backup', JSON.stringify({
+                                    courseInfo: window.state.courseInfo,
+                                    sections: window.state.sections,
+                                    completedActivities: window.state.completedActivities,
+                                    updatedAt: data.updatedAt || new Date().toISOString()
+                                }));
+                            } catch(e){}
                         } else {
+                            // Check local backup cache before initializing document
+                            const cached = localStorage.getItem('lmssmanka_course_backup');
+                            if (cached) {
+                                try {
+                                    const cData = JSON.parse(cached);
+                                    if (cData.courseInfo) window.state.courseInfo = cData.courseInfo;
+                                    if (cData.sections) window.state.sections = cData.sections;
+                                    if (cData.completedActivities) window.state.completedActivities = cData.completedActivities;
+                                } catch(e){}
+                            }
                             window.saveToFirestore();
                         }
                         window.renderApp();
