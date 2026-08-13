@@ -404,12 +404,12 @@
                 <i class="fa-solid fa-triangle-exclamation"></i>
             </div>
             <div>
-                <h3 class="font-bold text-slate-800 text-base" id="confirm-modal-title">Konfirmasi Hapus</h3>
-                <p class="text-xs text-slate-500 mt-1" id="confirm-modal-msg">Apakah Anda yakin ingin menghapus item ini?</p>
+                <h3 class="font-bold text-slate-800 text-base" id="confirm-modal-title">Konfirmasi</h3>
+                <p class="text-xs text-slate-500 mt-1" id="confirm-modal-msg">Apakah Anda yakin ingin melanjutkan?</p>
             </div>
             <div class="flex gap-2 pt-2">
                 <button type="button" id="confirm-modal-cancel" class="w-1/2 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg">Batal</button>
-                <button type="button" id="confirm-modal-action" class="w-1/2 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow">Hapus</button>
+                <button type="button" id="confirm-modal-action" class="w-1/2 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-lg shadow">OK</button>
             </div>
         </div>
     </div>
@@ -446,7 +446,7 @@
         </div>
     </div>
 
-    <!-- MODAL 8: Firebase Cloud Configuration Modal (For Google Sites / External Embeds) -->
+    <!-- MODAL 8: Firebase Cloud Configuration Modal (Auto-Cleaner Supported) -->
     <div id="firebase-config-modal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
         <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-100">
             <div class="bg-slate-800 text-white p-4 flex items-center justify-between">
@@ -459,12 +459,12 @@
             </div>
             <div class="p-6 space-y-4 text-xs">
                 <p class="text-slate-600">
-                    Jika disematkan di <strong>Google Sites</strong>, tempelkan objek konfigurasi Firebase kustom Anda di bawah ini agar semua data kelas tersimpan permanen secara terpusat di cloud gratis.
+                    Tempelkan skrip / objek konfigurasi dari Firebase Console di bawah ini. Sistem akan secara otomatis mengonversi format JavaScript menjadi JSON murni yang valid.
                 </p>
 
                 <div class="space-y-2">
-                    <label class="block font-semibold text-slate-700">Firebase Config (JSON Object)</label>
-                    <textarea id="firebase-config-json" rows="6" class="w-full p-3 font-mono text-[11px] border border-slate-300 rounded-lg focus:ring-2 focus:ring-moodle-blue" placeholder='{
+                    <label class="block font-semibold text-slate-700">Firebase Config (Paste langsung dari Console)</label>
+                    <textarea id="firebase-config-json" rows="7" class="w-full p-3 font-mono text-[11px] border border-slate-300 rounded-lg focus:ring-2 focus:ring-moodle-blue" placeholder='{
   "apiKey": "AIzaSy...",
   "authDomain": "my-app.firebaseapp.com",
   "projectId": "my-app",
@@ -475,10 +475,8 @@
                 </div>
 
                 <div class="bg-amber-50 border border-amber-200 rounded-lg p-3 text-amber-800 space-y-1">
-                    <strong class="font-semibold flex items-center gap-1"><i class="fa-solid fa-lightbulb text-amber-500"></i> Petunjuk Singkat:</strong>
-                    <div>1. Buat proyek gratis di <a href="https://console.firebase.google.com" target="_blank" class="underline font-bold">Firebase Console</a>.</div>
-                    <div>2. Aktifkan <strong>Firestore Database</strong> & <strong>Anonymous Authentication</strong>.</div>
-                    <div>3. Salin `firebaseConfig` dan tempel ke kotak di atas.</div>
+                    <strong class="font-semibold flex items-center gap-1"><i class="fa-solid fa-lightbulb text-amber-500"></i> Petunjuk:</strong>
+                    <div>Anda dapat menyalin langsung teks dari Firebase Console seperti `const firebaseConfig = { ... };`. Sistem akan otomatis mendeteksi dan membersihkannya.</div>
                 </div>
 
                 <div class="pt-2 flex justify-end gap-2">
@@ -591,7 +589,7 @@
             const handleAction = () => {
                 modal.classList.add('hidden');
                 cleanup();
-                onConfirm();
+                if (onConfirm) onConfirm();
             };
 
             const cleanup = () => {
@@ -1321,15 +1319,39 @@
         };
 
         window.saveFirebaseCustomConfig = function() {
-            const raw = document.getElementById('firebase-config-json').value;
+            let raw = document.getElementById('firebase-config-json').value.trim();
+
+            if (!raw) {
+                window.showConfirmDialog("Kotak Kosong", "Silakan menempelkan konfigurasi Firebase terlebih dahulu.", ()=>{});
+                return;
+            }
+
+            // Extract the { ... } object if user pasted `const firebaseConfig = { ... };`
+            const braceMatch = raw.match(/\{[\s\S]*\}/);
+            if (braceMatch) {
+                raw = braceMatch[0];
+            }
+
+            // Auto-clean JS object string to valid JSON
+            let cleanJson = raw
+                .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2":') // Wrap keys in double quotes
+                .replace(/'/g, '"') // Replace single quotes with double quotes
+                .replace(/,\s*([\}\]])/g, '$1'); // Remove trailing commas
+
             try {
-                const parsed = JSON.parse(raw);
-                if (!parsed.projectId) throw new Error("projectId wajib ada");
+                const parsed = JSON.parse(cleanJson);
+                if (!parsed.projectId) {
+                    throw new Error("Proyek ID tidak ditemukan dalam konfigurasi");
+                }
                 localStorage.setItem('lmssmanka_firebase_config', JSON.stringify(parsed));
                 closeFirebaseConfigModal();
                 initFirebaseSystem();
             } catch(e) {
-                window.showConfirmDialog("Format Salah", "JSON Konfigurasi Firebase tidak valid. Pastikan format JSON sudah benar.", ()=>{});
+                window.showConfirmDialog(
+                    "Format JSON / JS Konfigurasi Salah", 
+                    "Sistem gagal membaca konfigurasi. Pastikan Anda menyalin seluruh skrip firebaseConfig dari Firebase Console.", 
+                    ()=>{}
+                );
             }
         };
 
@@ -1477,3 +1499,4 @@
     </script>
 </body>
 </html>
+```e-o-f
